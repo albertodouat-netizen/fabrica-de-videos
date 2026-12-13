@@ -256,7 +256,7 @@
   "ultima_ejecucion": "2026-12-13T00:55:56.913565",
   "uso_gemini": {
     "fecha": "2026-12-13",
-    "usados": 25
+    "usados": 26
   },
   "comentarios_respondidos": [],
   "playlist_canal_id": "PLOm1dX9uH38g",
@@ -499,7 +499,6 @@
     }
   ],
   "ultimos_ganchos_portada": [
-    "CUÁNDO CAMINAR",
     "FATIGA OCULTA",
     "FATIGA MENOPAUSA",
     "FATIGA OCULTA",
@@ -510,6 +509,7 @@
     "SISTÓLICA IDEAL",
     "PRESIÓN ALTA CUÁNDO",
     "DENSIDAD ÓSEA",
-    "DESPUÉS DE 60"
+    "DESPUÉS DE 60",
+    "DENSIDAD ALTA"
   ]
 }
