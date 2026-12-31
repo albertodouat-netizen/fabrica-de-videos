@@ -280,7 +280,7 @@
   "ultima_ejecucion": "2026-12-31T17:29:40.370721",
   "uso_gemini": {
     "fecha": "2026-12-31",
-    "usados": 101
+    "usados": 103
   },
   "comentarios_respondidos": [],
   "playlist_canal_id": "PLOm1dX9uH38g",
@@ -539,7 +539,6 @@
     }
   ],
   "ultimos_ganchos_portada": [
-    "DENSIDAD ÓSEA",
     "DESPUÉS DE 60",
     "DENSIDAD ALTA",
     "FORTALECE HUESO HOY",
@@ -550,6 +549,7 @@
     "ALIVIO INSTANTÁNEO",
     "MENOS DOLOR MAÑANA",
     "PIERNA RIESGO",
-    "PIERNA EN ALERTA"
+    "PIERNA EN ALERTA",
+    "PIERNA EN RIESGO"
   ]
 }
