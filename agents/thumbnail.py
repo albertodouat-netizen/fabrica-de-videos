@@ -33,7 +33,7 @@ from agents.utils import log
 AGENT = "Packaging"
 TAMANO = (1280, 720)
 
-_PALABRAS_PORTADA_QUEMADAS = {"ALTO", "ERROR", "NUNCA", "MITO", "SECRETO", "VERDAD", "CUIDADO", "STOP"}
+_PALABRAS_PORTADA_QUEMADAS = {"ALTO", "ERROR", "NUNCA", "MITO", "SECRETO", "VERDAD", "CUIDADO", "STOP", "ALERTA", "RIESGO"}
 
 
 def _fuente(tam, negrita=True):
@@ -85,6 +85,37 @@ def _frase_corta_para_miniatura(titulo: str, keyword_principal: str = "") -> str
 def _numero_en_titulo(titulo: str):
     m = re.search(r"\b(\d{1,2})\b", titulo)
     return m.group(1) if m else None
+
+
+def _es_fondo_plano(img) -> bool:
+    """AUDITORÍA 31-dic-2026 (miniatura clásica): True si la imagen es
+    prácticamente un solo color (el fondo sólido de respaldo disfrazado
+    de foto). Se mide la desviación en una copia pequeña."""
+    try:
+        from PIL import ImageStat
+        pequena = img.convert("RGB").resize((160, 90))
+        return (sum(ImageStat.Stat(pequena).stddev) / 3.0) < 14.0
+    except Exception:
+        return False
+
+
+def _fondo_de_marca(tamano=TAMANO):
+    """Último recurso con diseño: degradado verde de marca + halos.
+
+    Reemplaza al fondo gris sólido (30,30,30) de antes, que producía
+    portadas vacías cuando fallaban la IA y el fotograma de respaldo."""
+    w, h = tamano
+    img = Image.new("RGB", tamano)
+    px = img.load()
+    for y in range(h):
+        t = y / max(1, h - 1)
+        color = (int(16 + 14 * t), int(74 + 46 * t), int(52 + 30 * t))
+        for x in range(w):
+            px[x, y] = color
+    d = ImageDraw.Draw(img)
+    d.ellipse([w * 0.68, h * 0.08, w * 0.95, h * 0.55], fill=(38, 128, 92))
+    d.ellipse([w * 0.05, h * 0.55, w * 0.35, h * 1.05], fill=(26, 102, 72))
+    return img
 
 
 def _generar_fondo_ia_miniatura(keyword_principal: str, titulo: str, destino_jpg: str,
@@ -140,6 +171,21 @@ def _generar_fondo_ia_miniatura(keyword_principal: str, titulo: str, destino_jpg
         try:
             from agents.visuals import _imagen_es_segura_gemini
             if _imagen_es_segura_gemini(destino_jpg):
+                # AUDITORÍA 31-dic-2026: segura no basta; también debe ser
+                # una foto utilizable (no plana ni tarjeta de texto con
+                # letras amarillas cortadas en los bordes).
+                try:
+                    from agents.equipo_portadas import _fondo_es_aceptable
+                    if not _fondo_es_aceptable(destino_jpg):
+                        log(AGENT, f"Fondo de miniatura descartado por plano/roto "
+                                   f"(intento {intento+1}/3); probando con otra semilla...")
+                        try:
+                            os.remove(destino_jpg)
+                        except OSError:
+                            pass
+                        continue
+                except Exception:
+                    pass
                 return True
             log(AGENT, f"Fondo de miniatura descartado por seguridad (intento {intento+1}/3); "
                         f"probando con otra semilla...")
@@ -194,10 +240,12 @@ def generar_miniatura(guion, imagen_base: str, salida_png: str) -> str:
     if base is None:
         try:
             base = _fondo_desde_frame(imagen_base)
+            if _es_fondo_plano(base):
+                raise ValueError("el fotograma de respaldo es prácticamente un fondo plano")
             log(AGENT, "No se pudo generar fondo IA; se usó un fotograma real del video como respaldo.")
         except Exception as e:
-            log(AGENT, f"No se pudo abrir imagen base ({e}), generando fondo sólido.")
-            base = Image.new("RGB", TAMANO, (30, 30, 30))
+            log(AGENT, f"No se pudo usar imagen base ({e}); se usa el fondo de marca del canal.")
+            base = _fondo_de_marca(TAMANO)
 
     base = base.resize(TAMANO)
     base = ImageEnhance.Contrast(base).enhance(1.2)

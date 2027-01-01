@@ -87,22 +87,72 @@ def _refrescar(sesion: dict) -> dict:
     return {}
 
 
-def _sesion() -> dict:
-    """Sesión anónima persistente: se guarda en estado.json y se refresca.
-    Solo se hace signup nuevo si no hay sesión o el refresh falla (evita
-    el rate-limit '429 Too many signups from this network')."""
+def _ruta_sesion_local() -> str:
+    """Archivo LOCAL de la sesión (ignorado por Git).
+
+    AUDITORÍA 31-dic-2026: antes la sesión se guardaba en data/estado.json,
+    y el paso final del workflow sube ese archivo al repositorio público en
+    cada corrida -> los tokens quedaron expuestos. La sesión vive ahora en
+    config/zsky_sesion.json (en .gitignore), igual que config/token.json de
+    YouTube. En GitHub Actions dura solo la corrida actual y nunca se sube."""
+    return os.path.join("config", "zsky_sesion.json")
+
+
+def _cargar_sesion_local() -> dict:
+    try:
+        with open(_ruta_sesion_local(), "r", encoding="utf-8") as f:
+            datos = json.load(f)
+        return datos if isinstance(datos, dict) else {}
+    except Exception:
+        return {}
+
+
+def _guardar_sesion_local(sesion: dict) -> dict:
+    ruta = _ruta_sesion_local()
+    os.makedirs(os.path.dirname(ruta) or ".", exist_ok=True)
+    with open(ruta, "w", encoding="utf-8") as f:
+        json.dump(sesion, f, ensure_ascii=False, indent=2)
+    try:
+        os.chmod(ruta, 0o600)
+    except Exception:
+        pass
+    return sesion
+
+
+def _limpiar_sesion_de_estado() -> dict:
+    """Migración segura: si estado.json aún trae tokens viejos, se rescatan
+    UNA vez al archivo local y se borran del estado que se sube a GitHub."""
     estado = load_state()
-    ses = estado.get("zsky_sesion") or {}
+    vieja = estado.get("zsky_sesion") or {}
+    if vieja.get("refresh_token") or vieja.get("access_token"):
+        rescatada = _guardar_sesion_local({
+            "access_token": vieja.get("access_token", ""),
+            "refresh_token": vieja.get("refresh_token", ""),
+        })
+        estado["zsky_sesion"] = {}
+        save_state(estado)
+        log(AGENT, "Sesión ZSky migrada fuera de estado.json (ya no se sube a GitHub).")
+        return rescatada
+    return {}
+
+
+def _sesion() -> dict:
+    """Sesión anónima persistente LOCAL: se guarda en config/zsky_sesion.json
+    y se refresca. Solo se hace signup nuevo si no hay sesión o el refresh
+    falla (evita el rate-limit '429 Too many signups from this network')."""
+    ses = _cargar_sesion_local()
+    if not ses.get("refresh_token"):
+        ses = _limpiar_sesion_de_estado() or ses
+    else:
+        _limpiar_sesion_de_estado()
     if ses.get("refresh_token"):
         nueva = _refrescar(ses)
         if nueva.get("access_token"):
-            estado["zsky_sesion"] = {
+            return _guardar_sesion_local({
                 "access_token": nueva["access_token"],
                 "refresh_token": nueva.get("refresh_token",
                                            ses["refresh_token"]),
-            }
-            save_state(estado)
-            return estado["zsky_sesion"]
+            })
     # signup nuevo
     r = requests.post(f"{SUPABASE_URL}/auth/v1/signup",
                       headers={"apikey": _anon_key(),
@@ -115,11 +165,11 @@ def _sesion() -> dict:
     data = r.json()
     if not data.get("access_token"):
         raise RuntimeError(f"ZSky signup sin token: {str(data)[:120]}")
-    estado["zsky_sesion"] = {"access_token": data["access_token"],
-                             "refresh_token": data.get("refresh_token", "")}
-    save_state(estado)
-    log(AGENT, "Sesión anónima ZSky creada y guardada para reutilizar.")
-    return estado["zsky_sesion"]
+    sesion = {"access_token": data["access_token"],
+              "refresh_token": data.get("refresh_token", "")}
+    _guardar_sesion_local(sesion)
+    log(AGENT, "Sesión anónima ZSky creada y guardada localmente para reutilizar.")
+    return sesion
 
 
 def generar_clip(prompt: str, destino_mp4: str, vertical: bool = False,

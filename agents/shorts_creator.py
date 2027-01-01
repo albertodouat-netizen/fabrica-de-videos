@@ -202,9 +202,32 @@ def crear_short(guion: dict, carpeta_salida: str, nombre_base: str, url_video_la
     # miniatura oficial y el título publicado nacen ALINEADOS y dejan de
     # pelearse entre sí.
     import random as _rnd
+    # AUDITORÍA 31-dic-2026: _tema_corto_de recorta a las ÚLTIMAS 4 palabras
+    # y producía temas raros en los Short reales ("Piernas Hoy" perdiendo
+    # "accidente cerebrovascular"; "Minutos Que Evitan Caídas" perdiendo
+    # "ejercicios para huesos fuertes"). Para el TÍTULO del Short se usa el
+    # segmento principal del título (antes de los ":") recortado por la
+    # izquierda hasta 6 palabras limpias, que conserva el tema completo.
+    # _tema_corto_de sigue usándose en comentarios cruzados, donde sí rinde.
     try:
-        from agents.promocion_cruzada import _tema_corto_de
-        _tema = _tema_corto_de(guion["titulo"]).title()
+        _fuente_tema = (guion.get("keyword_principal") or "").strip()
+        if not (2 <= len(_fuente_tema.split()) <= 7):
+            _fuente_tema = guion["titulo"]
+        _tema = _fuente_tema.split(":")[0].split("(")[0].strip()
+        _tema = re.sub(r"[¿?¡!#]", " ", _tema)
+        _tema = re.sub(r"(?i)^\s*(qué pasa si|que pasa si|esto pasa si)\s+", "", _tema)
+        _tema = re.sub(r"(?i)^(tomas|tomar|usas|usar|comes|comer|bebes|beber|escuchas|ignoras)\s+", "", _tema)
+        _palabras = _tema.split()
+        if len(_palabras) > 6:
+            _palabras = _palabras[:6]
+            _cierre = {"de", "del", "en", "tus", "tu", "la", "el", "los", "las",
+                       "que", "si", "sí", "o", "y", "para", "con", "sin", "a", "al"}
+            while _palabras and _palabras[-1].lower().strip(".,") in _cierre:
+                _palabras.pop()
+        _tema = " ".join(_palabras).title()
+        if len(_tema) < 5 or _tema.replace(" ", "").isdigit():
+            from agents.promocion_cruzada import _tema_corto_de
+            _tema = _tema_corto_de(guion["titulo"]).title()
     except Exception:
         _tema = guion["titulo"].split(":")[0].split("(")[0].strip()
     _cierres_titulo = [
@@ -212,8 +235,26 @@ def crear_short(guion: dict, carpeta_salida: str, nombre_base: str, url_video_la
         "Lo Primero Que Debes Saber",
         "Qué Lo Empeora Sin Que Lo Notes",
         "Cuándo Sí Y Cuándo No",
+        # AUDITORÍA 31-dic-2026: con solo 4 cierres, 7 de los 9 Short
+        # recientes terminaron en las mismas dos frases. Se amplía el
+        # repertorio para que el canal no se vea como plantilla repetida.
+        "Esto Cambia Todo",
+        "El Detalle De Noche",
+        "Si Te Pasa Esto",
+        "Antes De Dormir",
+        "Lo Que Revela Tu Cuerpo",
+        "Un Síntoma Silencioso",
     ]
-    titulo_short = (titulo_short_override or (f"{_tema}: {_rnd.choice(_cierres_titulo)}"[:80] + " #VideoCorto")).strip()
+    if titulo_short_override:
+        titulo_short = titulo_short_override.strip()
+    else:
+        # AUDITORÍA 31-dic-2026: cortar con [:80] a mitad de palabra dejaba
+        # títulos raros/recortados. Ahora se corta en el último espacio
+        # completo dentro del límite y el hashtag va siempre aparte.
+        base_titulo = f"{_tema}: {_rnd.choice(_cierres_titulo)}"
+        if len(base_titulo) > 80:
+            base_titulo = base_titulo[:80].rsplit(" ", 1)[0].rstrip(" ,:;")
+        titulo_short = (base_titulo + " #VideoCorto").strip()
     titulo_portada = re.sub(r"\s+#\w+.*$", "", titulo_short).strip()
 
     mini_guion = _armar_mini_guion(guion)

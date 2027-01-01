@@ -65,7 +65,11 @@ NEGRO = (12, 12, 12)
 BLANCO = (255, 255, 255)
 
 _PALABRAS_PORTADA_QUEMADAS = {
-    "ALTO", "ERROR", "NUNCA", "MITO", "SECRETO", "VERDAD", "CUIDADO", "STOP"
+    "ALTO", "ERROR", "NUNCA", "MITO", "SECRETO", "VERDAD", "CUIDADO", "STOP",
+    # AUDITORÍA 31-dic-2026: "ALERTA"/"RIESGO" se repitieron en casi todas
+    # las portadas recientes ("PIERNA EN ALERTA", "PIERNA EN RIESGO",
+    # "ALERTA PIERNA", "60 ALERTA NOCHE") y pierden fuerza + se ven plantilla.
+    "ALERTA", "RIESGO"
 }
 _APERTURAS_TITULO_QUEMADAS = [
     "el error",
@@ -184,7 +188,9 @@ def _bloque_variedad_portadas() -> str:
         "VARIEDAD OBLIGATORIA DEL CANAL:",
         "- Evita portadas gemelas o con sensación de plantilla.",
         "- Ideal: 2 líneas y solo 2 a 4 palabras en total.",
-        "- El texto debe dejar respirar la imagen: no debe tapar más de ~28% del ancho útil en horizontal.",
+        "- El texto debe dejar respirar la imagen: en horizontal puede ocupar hasta ~48% del ancho útil (antes 28% quedaba tan pequeño que era ilegible en el celular).",
+        "- NUNCA inventes una cifra: solo puedes mostrar un número o % si ese número exacto aparece en el título del video.",
+        "- No repitas como gancho ALERTA ni RIESGO: úsalos solo si el tema es una urgencia real y ya no se usaron en las últimas portadas.",
         "- La imagen protagonista debe ganar a simple vista; el texto acompaña, no domina.",
         "- Prefiere consecuencia, acción o señal concreta del tema antes que muletillas genéricas.",
     ]
@@ -233,6 +239,29 @@ def _lineas_locales_mas_variadas(titulo: str, keyword: str) -> list[str]:
         candidatos = [tema, "CUÁNDO AYUDA"]
     else:
         candidatos = [tema, "MIRA ESTO"]
+    # AUDITORÍA 31-dic-2026: antes cada tema fijo devolvía SIEMPRE el mismo
+    # segundo gancho ("MUEVE MÁS", "PEOR DE NOCHE"...). Si ese gancho ya se
+    # usó en una portada reciente, se rota a un sinónimo para no repetir
+    # plantilla video tras video.
+    try:
+        recientes = _ganchos_portada_recientes(10)
+        gancho_actual = " ".join(candidatos[:2]).upper()
+        if gancho_actual in recientes and len(candidatos) > 1:
+            sinónimos = {
+                "LA ALIMENTA": ["LA SUBE", "SIN DARTE CUENTA"],
+                "TE AGOTA": ["ASI CANSA", "TODO EL DÍA"],
+                "SUBE DE NOCHE": ["DE NOCHE SUBE", "NO TE DEJA DORMIR"],
+                "PEOR DE NOCHE": ["DE NOCHE PEOR", "AL ACOSTARTE"],
+                "ASÍ NO": ["ASI NO ES", "ERROR FRECUENTE"],
+                "CAMBIA HOY": ["HAZLO HOY", "DESDE HOY"],
+                "MUEVE MÁS": ["CAMINA MÁS", "SEÑAL CLAVE"],
+                "CUÁNDO AYUDA": ["CUANDO SIRVE", "MIRA CUÁNDO"],
+                "MIRA ESTO": ["OBSERVA ESTO", "FÍJATE EN ESTO"],
+            }
+            opciones = sinónimos.get(candidatos[1].upper(), ["MIRA ESTO", "OBSERVA ESTO"])
+            candidatos[1] = opciones[len(recientes) % len(opciones)]
+    except Exception:
+        pass
     limpias = normalizar_lineas_portada(candidatos[:2])
     if not limpias:
         limpias = [tema]
@@ -320,7 +349,8 @@ def _concepto_local(titulo: str, keyword: str):
             lineas = [fuertes[0], " ".join(fuertes[1:3]).strip()]
         else:
             lineas = ["ESTE TEMA"]
-    lineas = normalizar_lineas_portada([l for l in lineas if l.strip()][:2])
+    lineas = _quitar_cifras_no_reales([l for l in lineas if l.strip()][:2], titulo)
+    lineas = normalizar_lineas_portada(lineas[:2])
     if not lineas:
         lineas = ["ESTE TEMA"]
     m = re.search(r"\b(\d{1,3}%?)\b", titulo)
@@ -330,7 +360,7 @@ def _concepto_local(titulo: str, keyword: str):
          "linea_destacada": min(1, len(lineas) - 1), "cifra": "",
          "prompt_fondo": prompt_fondo},
         {"estilo": "cifra_gigante" if m else "alerta_roja", "lineas": lineas,
-         "linea_destacada": 0, "cifra": m.group(1) if m else "",
+         "linea_destacada": 0, "cifra": _cifra_es_real(m.group(1), titulo) if m else "",
          "prompt_fondo": prompt_fondo},
     ]
     return {"variantes": variantes}
@@ -362,14 +392,21 @@ def disenar_conceptos(titulo: str, keyword: str) -> dict:
                 total += len(pal)
                 if pal:
                     recortadas.append(" ".join(pal))
+            # AUDITORÍA 31-dic-2026: fuera cifras inventadas también dentro
+            # de las líneas ("70% CALAMBRES") y en el campo cifra ("120").
+            recortadas = _quitar_cifras_no_reales(recortadas, titulo)
             recortadas = normalizar_lineas_portada(recortadas)
             if not recortadas:
                 continue
+            cifra_ok = _cifra_es_real(str(v.get("cifra", "") or "")[:4], titulo)
+            estilo_ok = v.get("estilo", "bloque_amarillo")
+            if estilo_ok == "cifra_gigante" and not cifra_ok:
+                estilo_ok = "bloque_amarillo"
             limpias.append({
-                "estilo": v.get("estilo", "bloque_amarillo"),
+                "estilo": estilo_ok,
                 "lineas": recortadas,
                 "linea_destacada": min(int(v.get("linea_destacada", 0) or 0), len(recortadas) - 1),
-                "cifra": str(v.get("cifra", "") or "")[:4],
+                "cifra": cifra_ok,
                 "prompt_fondo": _fusionar_prompt_fondo(str(v.get("prompt_fondo", "") or "")[:600], titulo, keyword),
             })
         if limpias:
@@ -412,6 +449,26 @@ def _fondo_pollinations(prompt_fondo: str, destino: str, tamano=TAMANO) -> bool:
                     continue
             except Exception:
                 pass  # sin verificador disponible: el prompt ya es estricto
+            # AUDITORÍA 31-dic-2026: antes solo se miraba el tamaño en KB.
+            # Un error disfrazado, una imagen plana o una tarjeta de texto
+            # pasaban como "fondo bueno" y producían portadas verdes o con
+            # letras cortadas. Ahora se abre, se normaliza al tamaño pedido
+            # y se valida JUSTO ANTES de aceptarla.
+            try:
+                with Image.open(destino) as img:
+                    img.convert("RGB").resize(tamano).save(destino, quality=92)
+            except Exception:
+                try:
+                    os.remove(destino)
+                except OSError:
+                    pass
+                continue
+            if not _fondo_es_aceptable(destino):
+                try:
+                    os.remove(destino)
+                except OSError:
+                    pass
+                continue
             return True
         except Exception:
             continue
@@ -446,6 +503,13 @@ def _fondo_cloudflare(prompt_fondo: str, destino: str, tamano=TAMANO) -> bool:
             img = img.crop((izq, 0, min(w, izq + ancho), h))
         img = img.resize(tamano)
         img.save(destino, quality=92)
+        # Misma validación que en Pollinations (auditoría 31-dic-2026).
+        if not _fondo_es_aceptable(destino):
+            try:
+                os.remove(destino)
+            except OSError:
+                pass
+            return False
         return True
     except Exception:
         return False
@@ -458,23 +522,154 @@ def _fondo_desde_frame(imagen_base: str, destino: str, tamano=TAMANO) -> bool:
             with VideoFileClip(imagen_base) as clip:
                 frame = clip.get_frame(min(1.0, clip.duration / 2))
             Image.fromarray(frame).convert("RGB").resize(tamano).save(destino, quality=92)
-            return True
+            return _fondo_es_aceptable(destino)
         if imagen_base and os.path.exists(imagen_base):
             Image.open(imagen_base).convert("RGB").resize(tamano).save(destino, quality=92)
-            return True
+            return _fondo_es_aceptable(destino)
     except Exception:
         pass
     return False
+
+
+def _fondo_es_aceptable(ruta: str) -> bool:
+    """AUDITORÍA 31-dic-2026: rechaza fondos que arruinan la portada.
+
+    1) Fondos planos (el verde sólido (18,40,34) cuando fallan todos los
+       generadores de imagen) -> portada de solo texto, sin foto del tema.
+    2) Fondos que YA contienen letras gigantes recortadas en los bordes
+       (ocurre cuando el respaldo usa una tarjeta de texto del propio video
+       como imagen base): se detecta amarillo dominante junto a los bordes.
+    """
+    try:
+        with Image.open(ruta) as img:
+            pequena = img.convert("RGB").resize((160, 90))
+        pixeles = list(pequena.getdata())
+        if not pixeles:
+            return False
+        # Variación de color sin depender de numpy: un fondo plano (verde
+        # sólido de respaldo) tiene desviación mínima entre píxeles.
+        n = len(pixeles)
+        medias = [sum(p[c] for p in pixeles) / n for c in range(3)]
+        varianza = sum(sum((p[c] - medias[c]) ** 2 for c in range(3)) for p in pixeles) / (3 * n)
+        if varianza ** 0.5 < 18.0:
+            return False
+        # Letras amarillas gigantes tocando los bordes izquierdo/derecho
+        # (tarjeta de texto del video usada como fondo: se ve "70%" o
+        # "PIE" cortado en el borde). Se revisan las franjas extremas.
+        ancho, alto = pequena.size
+        borde_total = 0
+        borde_amarillo = 0
+        for y in range(alto):
+            for x in list(range(0, 22)) + list(range(ancho - 22, ancho)):
+                r, g, b = pequena.getpixel((x, y))
+                borde_total += 1
+                if r > 190 and g > 140 and b < 90:
+                    borde_amarillo += 1
+        if borde_total and (borde_amarillo / borde_total) > 0.015:
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def _fondo_stock_por_tema(prompt_fondo: str, destino: str, tamano=TAMANO) -> bool:
+    """Respaldo fotográfico real (Pexels / Pixabay) cuando falla la IA."""
+    try:
+        from agents.visuals import _buscar_pexels_foto, _buscar_pixabay_foto, _descargar
+        cfg = load_config()["apis"]
+        palabras = re.sub(r"[^A-Za-z0-9 ,]", " ", (prompt_fondo or "").split(",")[0])
+        query = " ".join(palabras.split()[:5]).strip() or "health"
+        candidatos = []
+        pexels = cfg.get("pexels_api_key", "")
+        if pexels and "OBTENER" not in pexels:
+            candidatos.extend(_buscar_pexels_foto(query, pexels, por_pagina=5))
+        pixabay = cfg.get("pixabay_api_key", "")
+        if pixabay and "OBTENER" not in pixabay:
+            candidatos.extend(_buscar_pixabay_foto(query, pixabay))
+        for url, _meta in candidatos[:5]:
+            try:
+                _descargar(url, destino)
+                with Image.open(destino) as img:
+                    img.convert("RGB").resize(tamano).save(destino, quality=92)
+                if _fondo_es_aceptable(destino):
+                    return True
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return False
+
+
+def _cifra_es_real(cifra: str, titulo: str) -> str:
+    """AUDITORÍA 31-dic-2026: prohibe cifras inventadas en la portada.
+
+    Antes el director podía inventar '70%' o '120' aunque el título no los
+    mencionara (se vio en 7 de las 9 últimas portadas: '70% CALAMBRES',
+    '70% FATIGA MENOPAUSA', '120 TU PRESIÓN REAL'). Eso es dato falso y
+    además se repetía de video en video. Solo se permite la cifra si el
+    número aparece literalmente en el título del video.
+    """
+    cifra = (cifra or "").strip()
+    if not cifra:
+        return ""
+    numero = re.sub(r"[^0-9]", "", cifra)
+    if not numero or numero not in re.sub(r"[^0-9]", "", titulo or ""):
+        return ""
+    return cifra
+
+
+def _quitar_cifras_no_reales(lineas: list[str], titulo: str) -> list[str]:
+    """Quita de las líneas cualquier número/% que NO esté en el título.
+
+    Complementa a _cifra_es_real: antes el número inventado también se
+    colaba dentro del texto de la portada ("70% CALAMBRES"), no solo en
+    el campo cifra. Si una línea queda vacía, se descarta.
+    """
+    numeros_titulo = set(re.findall(r"\d+", titulo or ""))
+    limpias = []
+    for linea in lineas or []:
+        palabras = []
+        for palabra in str(linea).split():
+            numeros = re.findall(r"\d+", palabra)
+            if numeros and any(n not in numeros_titulo for n in numeros):
+                continue
+            palabras.append(palabra)
+        if palabras:
+            limpias.append(" ".join(palabras))
+    return limpias
 
 
 def _preparar_lienzo(fondo_path: str, tamano=TAMANO) -> Image.Image:
     """Fondo + refuerzo de saturación (los mega-ganadores miden saturación
     116 vs 101: la viveza ES parte de la fórmula) + gradiente oscuro a la
     izquierda para que el texto explote."""
-    if fondo_path and os.path.exists(fondo_path):
+    if fondo_path and os.path.exists(fondo_path) and _fondo_es_aceptable(fondo_path):
         base = Image.open(fondo_path).convert("RGB").resize(tamano)
     else:
-        base = Image.new("RGB", tamano, (18, 40, 34))
+        # AUDITORÍA 31-dic-2026: NUNCA más el verde plano (18,40,34) que
+        # llenó las últimas portadas. Último recurso = degradado de marca
+        # del canal con halos suaves (mismo estilo que video_editor), para
+        # que aun sin foto la portada se vea diseñada y no "en blanco".
+        if fondo_path and os.path.exists(fondo_path):
+            log(AGENT_FABRICA, "Fondo recibido rechazado por pasar la validación; "
+                               "se usa el fondo de marca degradado.")
+        try:
+            from agents.video_editor import _fondo_respaldo_simple
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+                ruta_marca = tf.name
+            _fondo_respaldo_simple(ruta_marca, tamano)
+            base = Image.open(ruta_marca).convert("RGB").resize(tamano)
+            try:
+                os.remove(ruta_marca)
+            except OSError:
+                pass
+        except Exception:
+            base = Image.new("RGB", tamano, (16, 74, 52))
+            dr = ImageDraw.Draw(base)
+            w0, h0 = tamano
+            dr.ellipse([w0 * 0.68, h0 * 0.08, w0 * 0.95, h0 * 0.55], fill=(28, 110, 78))
+            dr.ellipse([w0 * 0.05, h0 * 0.55, w0 * 0.35, h0 * 1.05], fill=(22, 92, 64))
     base = ImageEnhance.Color(base).enhance(1.35)
     base = ImageEnhance.Contrast(base).enhance(1.15)
     base = ImageEnhance.Sharpness(base).enhance(1.3)
@@ -518,7 +713,10 @@ def _dibujar_bloques_texto(base, lineas, idx_destacada, color_bloque=AMARILLO,
     texto blanco sobre bloque negro). Texto gigante, legible a 168x94."""
     W, H = base.size
     if max_ancho is None:
-        max_ancho = int(W * 0.28) if W >= H else int(W * 0.72)
+        # AUDITORÍA 31-dic-2026: 0.28 dejaba el texto ilegible y cortaba
+        # palabras ("PIE", "ALER", "DES"). Horizontal pasa a 0.48 del ancho
+        # (sigue dejando la mitad derecha libre para la foto).
+        max_ancho = int(W * 0.48) if W >= H else int(W * 0.72)
     tam = _ajustar_tamano_fuente(lineas, max_ancho, tam_inicial=150 if W >= H else 138)
     f = _fuente(tam)
     dr = ImageDraw.Draw(base)
@@ -583,8 +781,12 @@ def _componer(concepto: dict, fondo_path: str, salida: str, tamano=TAMANO) -> st
         # BUG corregido (29-ago-2026, detectado en la renovación masiva): la
         # cifra "75%" se salía del borde en vertical. Ahora se reduce el
         # tamaño hasta que quepa entera con margen.
-        max_ancho_cifra = int(W * 0.85)
-        while tam_cifra > 60 and dr.textlength(cifra, font=f_cifra) > max_ancho_cifra:
+        # AUDITORÍA 31-dic-2026: 0.85*W + x=46 + stroke dejaba la cifra
+        # pegada al borde y se cortaba a la derecha ("70%" duplicado y
+        # recortado). Ahora el ancho útil real es W menos márgenes laterales,
+        # y se baja hasta 40px si hace falta para que SIEMPRE quepa entera.
+        max_ancho_cifra = max(120, W - 92 - 24)
+        while tam_cifra > 40 and dr.textlength(cifra, font=f_cifra) > max_ancho_cifra:
             tam_cifra -= 12
             f_cifra = _fuente(tam_cifra)
         if W >= H:
@@ -627,7 +829,19 @@ def fabricar_variante(concepto: dict, imagen_base: str, salida: str, tamano=TAMA
         ok = _fondo_desde_frame(imagen_base, fondo_tmp, tamano)
         if ok:
             log(AGENT_FABRICA, "Fondo tomado de un fotograma real del video (respaldo).")
-    ruta = _componer(concepto, fondo_tmp if ok else "", salida, tamano)
+    if not ok:
+        # AUDITORÍA 31-dic-2026: último respaldo con foto REAL del tema
+        # (Pexels/Pixabay) antes de rendirse. Antes, si fallaba la IA, la
+        # portada salía sobre verde plano sin ninguna foto del tema.
+        ok = _fondo_stock_por_tema(concepto.get("prompt_fondo", ""), fondo_tmp, tamano)
+        if ok:
+            log(AGENT_FABRICA, "Fondo fotográfico real (stock) por tema (respaldo).")
+    if not ok:
+        # QA dura: mejor que falle esta variante (y el orquestador use la
+        # miniatura clásica) a publicar una portada sobre fondo plano/roto.
+        raise RuntimeError("sin fondo aceptable para la portada "
+                           "(IA, fotograma y stock fallaron o fueron rechazados)")
+    ruta = _componer(concepto, fondo_tmp, salida, tamano)
     try:
         if os.path.exists(fondo_tmp):
             os.remove(fondo_tmp)

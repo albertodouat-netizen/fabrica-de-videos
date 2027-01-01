@@ -293,13 +293,23 @@ def _titulo_short(tema: str, formato: str) -> str:
     except Exception:
         base = tema.split(":")[0].split("(")[0].strip()
     cierres = {
-        "dato_sorprendente": ["Lo Que Casi Nadie Mira", "Lo Que Puede Cambiar Hoy"],
-        "mito_vs_verdad": ["Lo Que Sí Importa", "Cuándo Sí Y Cuándo No"],
-        "top_3": ["3 Claves Que Ayudan", "3 Señales Que Importan"],
-        "consejo_practico": ["Lo Primero Que Debes Probar", "Cómo Empezar Sin Complicarte"],
+        # AUDITORÍA 31-dic-2026: solo 2 cierres por formato = títulos de
+        # Short repetidos en plantilla. Se amplía a 4 por formato.
+        "dato_sorprendente": ["Lo Que Casi Nadie Mira", "Lo Que Puede Cambiar Hoy",
+                              "El Dato Que Sorprende", "Esto Sí Cambia Todo"],
+        "mito_vs_verdad": ["Lo Que Sí Importa", "Cuándo Sí Y Cuándo No",
+                           "Mito O Realidad", "Lo Que Nadie Te Dice"],
+        "top_3": ["3 Claves Que Ayudan", "3 Señales Que Importan",
+                  "Tres Cosas Que Debes Mirar", "Tres Errores Que Pasan"],
+        "consejo_practico": ["Lo Primero Que Debes Probar", "Cómo Empezar Sin Complicarte",
+                             "Haz Esto Desde Hoy", "Un Paso Simple Cada Día"],
     }
     cierre = random.choice(cierres[formato])
-    titulo = f"{base}: {cierre}"[:85]
+    titulo = f"{base}: {cierre}"
+    if len(titulo) > 85:
+        # Corte por palabra completa (auditoría 31-dic-2026): nada de
+        # títulos partidos a mitad de palabra antes de los hashtags.
+        titulo = titulo[:85].rsplit(" ", 1)[0].rstrip(" ,:;")
     # Hashtags en el título: mantenemos el patrón corto de nicho, pero el
     # texto visible queda 100% en español.
     return titulo + " #salud #VideoCorto"

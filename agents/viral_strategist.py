@@ -449,6 +449,11 @@ def construir_descripcion_publicacion(guion: dict, timestamps_capitulos: list, n
     if bloque_mas_videos:
         lineas.append(bloque_mas_videos)
 
+    # AUDITORÍA 31-dic-2026: en los 9 largos revisados la descripción pedía
+    # suscribirse pero NUNCA pedía el "me gusta". Se añade la petición
+    # amable antes del enlace de suscripción (sin spam ni promesas falsas).
+    lineas.append("👍 Si este video te ayuda, regálame tu «me gusta»: así YouTube se lo muestra a más personas como tú.")
+    lineas.append("")
     if url_canal:
         lineas.append(f"👉 Suscríbete gratis para más videos: {url_canal}")
         lineas.append("")
