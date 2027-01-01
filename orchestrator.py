@@ -56,11 +56,35 @@ DURACION_LARGO_OBJETIVO_ELITE_MIN = 29
 RUTA_RESULTADO_CORRIDA = os.path.join("output", "resultado_corrida.json")
 
 
+def _sin_secretos(texto) -> str:
+    """Recorta y limpia un texto de error antes de guardarlo como artefacto.
+
+    AUDITORÍA 31-dic-2026: las corridas de GitHub fallaban en el paso 8/13
+    pero el artefacto solo traía el mensaje corto del error, sin la causa
+    real. Ahora se guarda el traceback (últimos ~6000 caracteres) para poder
+    diagnosticar, quitando cualquier clave que haya quedado en una URL."""
+    if texto is None:
+        return ""
+    t = str(texto)
+    t = re.sub(r"(?i)\b(key|api_key|token|access_token|refresh_token|authorization)\s*[:=]\s*[^\s&'\"]+",
+               r"\1=***", t)
+    t = re.sub(r"(?i)Bearer\s+[A-Za-z0-9._\-]+", "Bearer ***", t)
+    return t[-6000:]
+
+
 def _guardar_resultado_corrida(data: dict):
     """Resumen estructurado de la corrida actual.
 
     Sirve como prueba local para que el workflow detecte si de verdad hubo
     publicación útil, incluso cuando un bug deje el job en verde por error."""
+    data = dict(data or {})
+    if data.get("status") in ("error", "fallo", "failed") or data.get("error"):
+        if data.get("error"):
+            data["error"] = _sin_secretos(data["error"])
+        if not data.get("traceback"):
+            tipo, _valor, tb = sys.exc_info()
+            if tipo is not None and tb is not None:
+                data["traceback"] = _sin_secretos("".join(traceback.format_exception(tipo, _valor, tb)))
     os.makedirs(os.path.dirname(RUTA_RESULTADO_CORRIDA), exist_ok=True)
     with open(RUTA_RESULTADO_CORRIDA, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)

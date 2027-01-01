@@ -18,6 +18,7 @@ coverage/
 config/token.json
 config/client_secret.json
 config/config.yaml
+config/zsky_sesion.json
 *.pem
 *.key
 
